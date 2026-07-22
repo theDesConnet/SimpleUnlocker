@@ -41,35 +41,28 @@ jobs:
             $version
           }
 
-          $assemblyInfoFiles = @(
-            'SimpleUnlocker\Properties\AssemblyInfo.cs'
-            'SimpleUnlocker Updater\Properties\AssemblyInfo.cs'
-          )
+          $file = 'SimpleUnlocker\Properties\AssemblyInfo.cs'
+          $content = Get-Content -LiteralPath $file -Raw
 
-          foreach ($file in $assemblyInfoFiles) {
-            $content = Get-Content -LiteralPath $file -Raw
+          $assemblyPattern = '(?m)^\[assembly: AssemblyVersion\("[^"]+"\)\]$'
+          $filePattern = '(?m)^\[assembly: AssemblyFileVersion\("[^"]+"\)\]$'
+          $informationalPattern = '(?m)^\[assembly: AssemblyInformationalVersion\("[^"]+"\)\]$'
 
-            $assemblyPattern = '(?m)^\[assembly: AssemblyVersion\("[^"]+"\)\]$'
-            $filePattern = '(?m)^\[assembly: AssemblyFileVersion\("[^"]+"\)\]$'
-            $informationalPattern = '(?m)^\[assembly: AssemblyInformationalVersion\("[^"]+"\)\]$'
-
-            if ($content -notmatch $assemblyPattern -or $content -notmatch $filePattern) {
-              throw "Version attributes were not found in $file."
-            }
-
-            $content = $content -replace $assemblyPattern, "[assembly: AssemblyVersion(`"$assemblyVersion`")]"
-            $content = $content -replace $filePattern, "[assembly: AssemblyFileVersion(`"$assemblyVersion`")]"
-
-            $informationalVersion = "[assembly: AssemblyInformationalVersion(`"$version`")]"
-            if ($content -match $informationalPattern) {
-              $content = $content -replace $informationalPattern, $informationalVersion
-            } else {
-              $content = "$($content.TrimEnd())`r`n$informationalVersion`r`n"
-            }
-
-            Set-Content -LiteralPath $file -Value $content -Encoding UTF8
+          if ($content -notmatch $assemblyPattern -or $content -notmatch $filePattern) {
+            throw "Version attributes were not found in $file."
           }
 
+          $content = $content -replace $assemblyPattern, "[assembly: AssemblyVersion(`"$assemblyVersion`")]"
+          $content = $content -replace $filePattern, "[assembly: AssemblyFileVersion(`"$assemblyVersion`")]"
+
+          $informationalVersion = "[assembly: AssemblyInformationalVersion(`"$version`")]"
+          if ($content -match $informationalPattern) {
+            $content = $content -replace $informationalPattern, $informationalVersion
+          } else {
+            $content = "$($content.TrimEnd())`r`n$informationalVersion`r`n"
+          }
+
+          Set-Content -LiteralPath $file -Value $content -Encoding UTF8
           "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Restore NuGet packages
@@ -82,7 +75,7 @@ jobs:
       - name: Build SimpleUnlocker
         run: msbuild "SimpleUnlocker\SimpleUnlocker.csproj" /t:Rebuild /m /p:Configuration=Release /p:Platform=AnyCPU /verbosity:minimal
 
-      - name: Create release archive
+      - name: Create release archives
         id: package
         shell: pwsh
         env:
@@ -101,21 +94,42 @@ jobs:
             }
           }
 
-          $payload = 'artifacts\SimpleUnlocker'
-          $bin = "$payload\bin"
-          New-Item -ItemType Directory -Path $bin -Force | Out-Null
-          Copy-Item -LiteralPath "$output\SU.exe" -Destination $payload
-          Copy-Item -LiteralPath "$output\bin\su_updater.exe" -Destination $bin
-          Copy-Item -LiteralPath 'release-assets\ReadMe.txt' -Destination $payload
-          Copy-Item -Path 'release-assets\bin\*' -Destination $bin
+          $updaterVersion = [Reflection.AssemblyName]::GetAssemblyName(
+            (Resolve-Path -LiteralPath "$output\bin\su_updater.exe").Path
+          ).Version.ToString()
 
-          $archive = "artifacts\SimpleUnlocker-$env:VERSION.zip"
-          Compress-Archive -Path "$payload\*" -DestinationPath $archive -CompressionLevel Optimal
-          "archive=$archive" >> $env:GITHUB_OUTPUT
+          $clientPayload = 'artifacts\staging\client'
+          $clientBin = "$clientPayload\bin"
+          $fullPayload = 'artifacts\staging\full'
+          $fullBin = "$fullPayload\bin"
+          New-Item -ItemType Directory -Path $clientBin, $fullBin -Force | Out-Null
+
+          Copy-Item -LiteralPath "$output\SU.exe" -Destination $clientPayload
+          Copy-Item -LiteralPath 'release-assets\ReadMe.txt' -Destination $clientPayload
+          Copy-Item -Path 'release-assets\bin\*' -Destination $clientBin
+
+          Copy-Item -Path "$clientPayload\*" -Destination $fullPayload -Recurse
+          Copy-Item -LiteralPath "$output\bin\su_updater.exe" -Destination $fullBin
+
+          $fullArchive = "artifacts\SimpleUnlocker-$env:VERSION.zip"
+          $clientArchive = "artifacts\SimpleUnlocker-Client-$env:VERSION.zip"
+          $updaterArchive = "artifacts\SimpleUnlocker-Updater-$updaterVersion.zip"
+
+          Compress-Archive -Path "$fullPayload\*" -DestinationPath $fullArchive -CompressionLevel Optimal
+          Compress-Archive -Path "$clientPayload\*" -DestinationPath $clientArchive -CompressionLevel Optimal
+          Compress-Archive -LiteralPath "$output\bin\su_updater.exe" -DestinationPath $updaterArchive -CompressionLevel Optimal
+
+          "full_archive=$fullArchive" >> $env:GITHUB_OUTPUT
+          "client_archive=$clientArchive" >> $env:GITHUB_OUTPUT
+          "updater_archive=$updaterArchive" >> $env:GITHUB_OUTPUT
+          "updater_version=$updaterVersion" >> $env:GITHUB_OUTPUT
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ steps.package.outputs.archive }}
+          files: |
+            ${{ steps.package.outputs.full_archive }}
+            ${{ steps.package.outputs.client_archive }}
+            ${{ steps.package.outputs.updater_archive }}
           generate_release_notes: true
           fail_on_unmatched_files: true
