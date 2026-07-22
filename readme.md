@@ -1,9 +1,12 @@
 > [!WARNING]  
 > Поддержка первой версии прекращена.
 
+> [!NOTE]
+> Данная ветка разрабатывается и поддерживается сообществом
+
 <div align="center">
   
-<img src="https://github.com/user-attachments/assets/7ce9765f-e28c-4689-8925-6554f6bfcb0e" width="300px" height="300px">
+<img src="https://github.com/user-attachments/assets/7ce9765f-e28c-4689-8925-6554f6bfcb0e" width="240px" height="265px">
 
 # SimpleUnlocker
 **SimpleUnlocker** - Программа **"Мултитул"** предназначенная для простой разблокировки Windows от вирусов.
