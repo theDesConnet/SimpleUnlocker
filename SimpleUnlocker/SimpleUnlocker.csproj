@@ -53,6 +53,9 @@
       <HintPath>..\packages\log4net.3.3.2\lib\net462\log4net.dll</HintPath>
     </Reference>
     <Reference Include="Microsoft.Build.Tasks.v4.0" />
+    <Reference Include="MinHook.NET, Version=1.1.2.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>..\packages\MinHook.NET.1.1.2\lib\net462\MinHook.NET.dll</HintPath>
+    </Reference>
     <Reference Include="System" />
     <Reference Include="System.ComponentModel.Composition" />
     <Reference Include="System.Configuration" />
@@ -105,10 +108,12 @@
     <Compile Include="Classes\IniFile.cs" />
     <Compile Include="Classes\JSON.cs" />
     <Compile Include="Classes\Logger.cs" />
+    <Compile Include="Classes\NativeMethods.cs" />
     <Compile Include="Classes\TaskManager\TMCore.cs" />
     <Compile Include="Classes\UR\Associations.cs" />
     <Compile Include="Classes\UR\Restrictions.cs" />
     <Compile Include="Classes\Utils.cs" />
+    <Compile Include="Classes\WindowClassMasker.cs" />
     <Compile Include="Forms\About.cs">
       <SubType>Form</SubType>
     </Compile>
