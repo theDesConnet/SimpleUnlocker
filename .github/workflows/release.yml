@@ -26,11 +26,11 @@ jobs:
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Set version from tag
+      - name: Set project versions from tag
         id: version
         shell: pwsh
         run: |
-          $version = '${{ github.ref_name }}'.TrimStart('v')
+          $version = '${{ github.ref_name }}'.Substring(1)
           if ($version -notmatch '^\d+\.\d+\.\d+(?:\.\d+)?$') {
             throw "Tag must have the form v1.2.3 or v1.2.3.4."
           }
@@ -48,8 +48,25 @@ jobs:
 
           foreach ($file in $assemblyInfoFiles) {
             $content = Get-Content -LiteralPath $file -Raw
-            $content = $content -replace '(?m)^\[assembly: AssemblyVersion\("[^"]+"\)\]$', "[assembly: AssemblyVersion(`"$assemblyVersion`")]"
-            $content = $content -replace '(?m)^\[assembly: AssemblyFileVersion\("[^"]+"\)\]$', "[assembly: AssemblyFileVersion(`"$assemblyVersion`")]"
+
+            $assemblyPattern = '(?m)^\[assembly: AssemblyVersion\("[^"]+"\)\]$'
+            $filePattern = '(?m)^\[assembly: AssemblyFileVersion\("[^"]+"\)\]$'
+            $informationalPattern = '(?m)^\[assembly: AssemblyInformationalVersion\("[^"]+"\)\]$'
+
+            if ($content -notmatch $assemblyPattern -or $content -notmatch $filePattern) {
+              throw "Version attributes were not found in $file."
+            }
+
+            $content = $content -replace $assemblyPattern, "[assembly: AssemblyVersion(`"$assemblyVersion`")]"
+            $content = $content -replace $filePattern, "[assembly: AssemblyFileVersion(`"$assemblyVersion`")]"
+
+            $informationalVersion = "[assembly: AssemblyInformationalVersion(`"$version`")]"
+            if ($content -match $informationalPattern) {
+              $content = $content -replace $informationalPattern, $informationalVersion
+            } else {
+              $content = "$($content.TrimEnd())`r`n$informationalVersion`r`n"
+            }
+
             Set-Content -LiteralPath $file -Value $content -Encoding UTF8
           }
 
