@@ -1,0 +1,104 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up NuGet
+        uses: NuGet/setup-nuget@v2
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Set version from tag
+        id: version
+        shell: pwsh
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+(?:\.\d+)?$') {
+            throw "Tag must have the form v1.2.3 or v1.2.3.4."
+          }
+
+          $assemblyVersion = if ($version.Split('.').Count -eq 3) {
+            "$version.0"
+          } else {
+            $version
+          }
+
+          $assemblyInfoFiles = @(
+            'SimpleUnlocker\Properties\AssemblyInfo.cs'
+            'SimpleUnlocker Updater\Properties\AssemblyInfo.cs'
+          )
+
+          foreach ($file in $assemblyInfoFiles) {
+            $content = Get-Content -LiteralPath $file -Raw
+            $content = $content -replace '(?m)^\[assembly: AssemblyVersion\("[^"]+"\)\]$', "[assembly: AssemblyVersion(`"$assemblyVersion`")]"
+            $content = $content -replace '(?m)^\[assembly: AssemblyFileVersion\("[^"]+"\)\]$', "[assembly: AssemblyFileVersion(`"$assemblyVersion`")]"
+            Set-Content -LiteralPath $file -Value $content -Encoding UTF8
+          }
+
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Restore NuGet packages
+        run: nuget restore SimpleUnlocker.sln -NonInteractive
+
+      # The updater must be built first because it writes into the main app output.
+      - name: Build updater
+        run: msbuild "SimpleUnlocker Updater\SimpleUnlocker Updater.csproj" /t:Rebuild /m /p:Configuration=Release /p:Platform=AnyCPU /verbosity:minimal
+
+      - name: Build SimpleUnlocker
+        run: msbuild "SimpleUnlocker\SimpleUnlocker.csproj" /t:Rebuild /m /p:Configuration=Release /p:Platform=AnyCPU /verbosity:minimal
+
+      - name: Create release archive
+        id: package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = 'SimpleUnlocker\bin\Release'
+          $requiredFiles = @(
+            "$output\SU.exe",
+            "$output\bin\su_updater.exe"
+          )
+
+          foreach ($file in $requiredFiles) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+              throw "Required release file is missing: $file"
+            }
+          }
+
+          $payload = 'artifacts\SimpleUnlocker'
+          $bin = "$payload\bin"
+          New-Item -ItemType Directory -Path $bin -Force | Out-Null
+          Copy-Item -LiteralPath "$output\SU.exe" -Destination $payload
+          Copy-Item -LiteralPath "$output\bin\su_updater.exe" -Destination $bin
+          Copy-Item -LiteralPath 'release-assets\ReadMe.txt' -Destination $payload
+          Copy-Item -Path 'release-assets\bin\*' -Destination $bin
+
+          $archive = "artifacts\SimpleUnlocker-$env:VERSION.zip"
+          Compress-Archive -Path "$payload\*" -DestinationPath $archive -CompressionLevel Optimal
+          "archive=$archive" >> $env:GITHUB_OUTPUT
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.package.outputs.archive }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
