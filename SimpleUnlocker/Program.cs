@@ -30,6 +30,7 @@ namespace SU
 
             isSaveMode = (Utils.GetSystemMetrics(67U) != 0);
 
+            WindowClassMasker.Install();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new Forms.MainMenu());
